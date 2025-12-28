@@ -1,0 +1,26 @@
+{
+  "name": "andrej",
+  "version": "0.0.1",
+  "description": "Experimental chat app consuming Trinity packages",
+  "type": "module",
+  "main": "dist/index.js",
+  "scripts": {
+    "dev": "bun run src/server.ts",
+    "build": "bun build --minify src/index.ts --outdir dist",
+    "typecheck": "tsc --noEmit",
+    "lint": "biome check src",
+    "format:fix": "biome format --write src && biome check --apply src",
+    "test": "vitest"
+  },
+  "dependencies": {
+    "effect": "3.19.9"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "1.9.3",
+    "@effect/platform": "0.41.4",
+    "@effect/platform-node": "0.44.7",
+    "@effect/schema": "0.75.5",
+    "typescript": "5.9.3",
+    "vitest": "4.0.15"
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "extends": ["biome:ultracite/core"],
+  "linter": {
+    "enabled": true
+  },
+  "formatter": {
+    "enabled": true
+  }
+}
