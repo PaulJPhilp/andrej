@@ -17,8 +17,6 @@
   },
   "devDependencies": {
     "@biomejs/biome": "1.9.3",
-    "@effect/platform": "0.41.4",
-    "@effect/platform-node": "0.44.7",
     "@effect/schema": "0.75.5",
     "typescript": "5.9.3",
     "vitest": "4.0.15"

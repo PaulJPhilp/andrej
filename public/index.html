@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Andrej Chat</title>
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <div class="container">
+      <div class="header">
+        <h1>Andrej Chat</h1>
+        <button id="newSessionBtn" class="btn-secondary">New Session</button>
+      </div>
+
+      <div class="main">
+        <div class="sidebar">
+          <h2>Sessions</h2>
+          <div id="sessionsList" class="sessions-list"></div>
+        </div>
+
+        <div class="chat-area">
+          <div id="chatMessages" class="messages"></div>
+
+          <div class="input-area">
+            <textarea
+              id="messageInput"
+              placeholder="Type a message..."
+              rows="3"
+            ></textarea>
+            <button id="sendBtn" class="btn-primary">Send</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script src="/app.js"></script>
+  </body>
+</html>
