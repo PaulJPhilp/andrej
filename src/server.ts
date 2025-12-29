@@ -1,5 +1,6 @@
 import { Effect, Ref } from "effect"
 import { randomUUID } from "crypto"
+import { createProvider, getLanguageModel, generateText } from "effect-ai-sdk"
 import type { ChatSession } from "./types.js"
 
 const PORT = 3000
@@ -8,8 +9,36 @@ async function main() {
   // Create chat service instance
   const sessionsRef = await Effect.runPromise(Ref.make(new Map<string, ChatSession>()))
 
+  // Initialize AI provider (lazy load on first use)
+  let aiModel: any = null
+  const initAIModel = async () => {
+    if (aiModel) return aiModel
+
+    try {
+      const apiKey = process.env.OPENAI_API_KEY
+      if (!apiKey) {
+        console.warn("⚠️  OPENAI_API_KEY not set - AI responses disabled")
+        return null
+      }
+
+      const provider = await Effect.runPromise(
+        createProvider("openai", { apiKey }) as any
+      )
+
+      aiModel = await Effect.runPromise(
+        getLanguageModel(provider, "gpt-4-turbo") as any
+      )
+
+      console.log("✓ AI model ready (gpt-4-turbo)")
+      return aiModel
+    } catch (error) {
+      console.error("⚠️  Failed to initialize AI model:", error)
+      return null
+    }
+  }
+
   console.log("✓ Chat service initialized")
-  console.log("✓ Trinity packages available for consumption")
+  console.log("✓ Trinity effect-ai-sdk available for consumption")
 
   const createSession = () =>
     Effect.gen(function* () {
@@ -62,14 +91,32 @@ async function main() {
       return Array.from(map.values())
     })
 
-  // Placeholder for AI response generation
-  // TODO: Integrate effect-ai-sdk for real AI responses
+  // Generate AI response using effect-ai-sdk
   const generateAIResponse = async (
     messages: Array<{ role: string; content: string }>
   ): Promise<string> => {
-    const lastMessage = messages[messages.length - 1]?.content || ""
-    // Simple echo for now
-    return `You said: "${lastMessage}"\n\n(AI responses coming soon! Trinity packages are ready for integration.)`
+    const model = await initAIModel()
+    if (!model) {
+      return "AI responses are currently unavailable. (Set OPENAI_API_KEY to enable.)"
+    }
+
+    try {
+      const response = (await Effect.runPromise(
+        generateText(model, {
+          messages: messages.map((m) => ({
+            role: m.role as "user" | "assistant",
+            content: m.content,
+          })) as any,
+          system:
+            "You are a helpful, concise assistant. Keep responses under 150 words.",
+        } as any) as any
+      )) as any
+
+      return response?.data?.text || "Unable to generate response"
+    } catch (error) {
+      console.error("AI generation error:", error)
+      return "Sorry, I encountered an error generating a response. Please try again."
+    }
   }
 
   // HTTP Server
