@@ -8,6 +8,9 @@ async function main() {
   // Create chat service instance
   const sessionsRef = await Effect.runPromise(Ref.make(new Map<string, ChatSession>()))
 
+  console.log("✓ Chat service initialized")
+  console.log("✓ Trinity packages available for consumption")
+
   const createSession = () =>
     Effect.gen(function* () {
       const session: ChatSession = {
@@ -58,6 +61,16 @@ async function main() {
       const map = yield* Ref.get(sessionsRef)
       return Array.from(map.values())
     })
+
+  // Placeholder for AI response generation
+  // TODO: Integrate effect-ai-sdk for real AI responses
+  const generateAIResponse = async (
+    messages: Array<{ role: string; content: string }>
+  ): Promise<string> => {
+    const lastMessage = messages[messages.length - 1]?.content || ""
+    // Simple echo for now
+    return `You said: "${lastMessage}"\n\n(AI responses coming soon! Trinity packages are ready for integration.)`
+  }
 
   // HTTP Server
   const server = Bun.serve({
@@ -116,15 +129,39 @@ async function main() {
           return Response.json({ error: "Invalid session ID" }, { status: 400 })
         }
 
-        const message = await Effect.runPromise(
-          addMessage(sessionId, body.content, (body.role as "user" | "assistant") || "user")
+        // Add user message
+        const userMessage = await Effect.runPromise(
+          addMessage(sessionId, body.content, "user")
         )
 
-        if (!message) {
+        if (!userMessage) {
           return Response.json({ error: "Session not found" }, { status: 404 })
         }
 
-        return Response.json({ message }, { status: 201 })
+        // Get session for context
+        const session = await Effect.runPromise(getSession(sessionId))
+        if (!session) {
+          return Response.json({ error: "Session not found" }, { status: 404 })
+        }
+
+        // Generate AI response
+        const aiResponseText = await generateAIResponse(
+          session.messages.map((m) => ({
+            role: m.role,
+            content: m.content,
+          }))
+        )
+
+        // Add AI response to session
+        const aiMessage = await Effect.runPromise(
+          addMessage(sessionId, aiResponseText, "assistant")
+        )
+
+        if (!aiMessage) {
+          return Response.json({ error: "Failed to save AI response" }, { status: 500 })
+        }
+
+        return Response.json({ message: userMessage, aiResponse: aiMessage }, { status: 201 })
       }
 
       // 404

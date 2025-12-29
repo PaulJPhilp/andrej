@@ -13,7 +13,9 @@
     "test": "vitest"
   },
   "dependencies": {
-    "effect": "3.19.9"
+    "effect": "3.19.9",
+    "effect-ai-sdk": "../Trinity/McLuhan/packages/effect-ai-sdk",
+    "effect-supermemory": "../Trinity/McLuhan/packages/effect-supermemory"
   },
   "devDependencies": {
     "@biomejs/biome": "1.9.3",
