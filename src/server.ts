@@ -1,10 +1,63 @@
-import { Effect } from "effect"
-import { ChatService } from "./chat-service.js"
+import { Effect, Ref } from "effect"
+import { randomUUID } from "crypto"
+import type { ChatSession } from "./types.js"
 
 const PORT = 3000
 
-const program = Effect.gen(function* () {
-  const chatService = yield* ChatService
+async function main() {
+  // Create chat service instance
+  const sessionsRef = await Effect.runPromise(Ref.make(new Map<string, ChatSession>()))
+
+  const createSession = () =>
+    Effect.gen(function* () {
+      const session: ChatSession = {
+        id: randomUUID(),
+        messages: [],
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      }
+      const map = yield* Ref.get(sessionsRef)
+      const newMap = new Map(map)
+      newMap.set(session.id, session)
+      yield* Ref.set(sessionsRef, newMap)
+      return session
+    })
+
+  const getSession = (sessionId: string) =>
+    Effect.gen(function* () {
+      const map = yield* Ref.get(sessionsRef)
+      return map.get(sessionId) ?? null
+    })
+
+  const addMessage = (sessionId: string, content: string, role: "user" | "assistant") =>
+    Effect.gen(function* () {
+      const map = yield* Ref.get(sessionsRef)
+      const session = map.get(sessionId)
+      if (!session) {
+        return null
+      }
+      const message = {
+        id: randomUUID(),
+        role,
+        content,
+        timestamp: Date.now(),
+      }
+      const updated = {
+        ...session,
+        messages: [...session.messages, message],
+        updatedAt: Date.now(),
+      }
+      const newMap = new Map(map)
+      newMap.set(sessionId, updated)
+      yield* Ref.set(sessionsRef, newMap)
+      return message
+    })
+
+  const listSessions = () =>
+    Effect.gen(function* () {
+      const map = yield* Ref.get(sessionsRef)
+      return Array.from(map.values())
+    })
 
   // HTTP Server
   const server = Bun.serve({
@@ -26,24 +79,24 @@ const program = Effect.gen(function* () {
 
       // GET /sessions - List all sessions
       if (req.method === "GET" && url.pathname === "/sessions") {
-        const sessions = await Effect.runPromise(chatService.listSessions())
+        const sessions = await Effect.runPromise(listSessions())
         return Response.json({ sessions })
       }
 
       // POST /sessions - Create new session
       if (req.method === "POST" && url.pathname === "/sessions") {
-        const newSession = await Effect.runPromise(chatService.createSession())
+        const newSession = await Effect.runPromise(createSession())
         return Response.json({ session: newSession }, { status: 201 })
       }
 
       // GET /sessions/:id - Get session
       if (req.method === "GET" && url.pathname.startsWith("/sessions/")) {
         const sessionId = url.pathname.split("/")[2]
-        if (!sessionId?.match(/^[a-f0-9-]+$/)) {
+        if (!sessionId || !sessionId.match(/^[a-f0-9-]+$/)) {
           return Response.json({ error: "Invalid session ID" }, { status: 400 })
         }
 
-        const sess = await Effect.runPromise(chatService.getSession(sessionId))
+        const sess = await Effect.runPromise(getSession(sessionId))
         if (!sess) {
           return Response.json({ error: "Session not found" }, { status: 404 })
         }
@@ -59,9 +112,13 @@ const program = Effect.gen(function* () {
           return Response.json({ error: "Content is required" }, { status: 400 })
         }
 
+        if (!sessionId) {
+          return Response.json({ error: "Invalid session ID" }, { status: 400 })
+        }
+
         const message = await Effect.runPromise(
-          chatService.addMessage(sessionId, body.content, (body.role as any) || "user")
-        ).catch(() => null)
+          addMessage(sessionId, body.content, (body.role as "user" | "assistant") || "user")
+        )
 
         if (!message) {
           return Response.json({ error: "Session not found" }, { status: 404 })
@@ -75,8 +132,8 @@ const program = Effect.gen(function* () {
     },
   })
 
-  yield* Effect.log(`Chat server running at http://localhost:${PORT}`)
-  yield* Effect.log(`Open http://localhost:${PORT} in your browser`)
-})
+  console.log(`Chat server running at http://localhost:${PORT}`)
+  console.log(`Open http://localhost:${PORT} in your browser`)
+}
 
-Effect.runSync(program.pipe(Effect.provide(ChatService.Default)))
+main().catch(console.error)

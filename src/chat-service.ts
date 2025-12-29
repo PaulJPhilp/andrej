@@ -37,28 +37,35 @@ export class ChatService extends Effect.Service<ChatService>()(
         new Map<string, ChatSession>()
       )
 
-      const createSession = () =>
-        Effect.sync(() => {
+      const createSession = (): Effect.Effect<ChatSession> =>
+        Effect.gen(function* () {
+          const map = yield* Ref.get(sessions)
           const session: ChatSession = {
             id: randomUUID(),
             messages: [],
             createdAt: Date.now(),
             updatedAt: Date.now(),
           }
-          sessions.unsafeRead().set(session.id, session)
+          const newMap = new Map(map)
+          newMap.set(session.id, session)
+          yield* Ref.set(sessions, newMap)
           return session
         })
 
-      const getSession = (sessionId: string) =>
-        Effect.sync(() => sessions.unsafeRead().get(sessionId) ?? null)
+      const getSession = (sessionId: string): Effect.Effect<ChatSession | null> =>
+        Effect.gen(function* () {
+          const map = yield* Ref.get(sessions)
+          return map.get(sessionId) ?? null
+        })
 
       const addMessage = (
         sessionId: string,
         content: string,
         role: "user" | "assistant"
       ): Effect.Effect<ChatMessage, SessionNotFoundError> =>
-        Effect.sync(() => {
-          const session = sessions.unsafeRead().get(sessionId)
+        Effect.gen(function* () {
+          const map = yield* Ref.get(sessions)
+          const session = map.get(sessionId)
           if (!session) {
             throw new SessionNotFoundError({ sessionId })
           }
@@ -76,12 +83,17 @@ export class ChatService extends Effect.Service<ChatService>()(
             updatedAt: Date.now(),
           }
 
-          sessions.unsafeRead().set(sessionId, updated)
+          const newMap = new Map(map)
+          newMap.set(sessionId, updated)
+          yield* Ref.set(sessions, newMap)
           return message
         })
 
-      const listSessions = () =>
-        Effect.sync(() => Array.from(sessions.unsafeRead().values()))
+      const listSessions = (): Effect.Effect<ReadonlyArray<ChatSession>> =>
+        Effect.gen(function* () {
+          const map = yield* Ref.get(sessions)
+          return Array.from(map.values())
+        })
 
       return {
         createSession,
