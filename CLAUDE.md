@@ -1,10 +1,10 @@
 # CLAUDE.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with this experimental repository.
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
 ## Overview
 
-**Andrej** is an experimental chat application designed to test consuming Trinity packages (McLuhan and Hume) as external dependencies rather than as part of a monorepo.
+**Andrej** is an experimental chat application testing the consumption of Trinity packages (effect-ai-sdk, effect-supermemory) as external dependencies rather than as part of a monorepo.
 
 **Status:** ⚠️ Experimental - This project may be deleted at any time. Use it to validate architectural decisions.
 
@@ -12,7 +12,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with th
 
 1. **Test external package consumption** - Can McLuhan/Hume packages be published and consumed as npm dependencies?
 2. **Validate Effect patterns** - Do the Effect.Service patterns work cleanly across repository boundaries?
-3. **Explore chat architecture** - What's the cleanest way to build a chat app with Effect and local state?
+3. **Explore chat architecture** - What's the cleanest way to build a chat app with Effect, AI integration, and local state?
 4. **Measure integration friction** - What's required to consume Trinity packages from an external app?
 
 ## Quick Start
@@ -21,7 +21,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with th
 # Install dependencies
 bun install
 
-# Start development server
+# Start development server (runs HTTP server at http://localhost:3000)
 bun run dev
 
 # Type check
@@ -31,192 +31,260 @@ bun run typecheck
 bun run lint
 bun run format:fix
 
+# Run tests
+bun run test
+
 # Build for production
 bun run build
 ```
 
 ## Architecture
 
-### Current Structure (Local State)
+### Current Structure
 
-```
-src/
-├── types.ts              # Domain types (ChatMessage, ChatSession)
-├── chat-service.ts       # Effect.Service for chat operations
-├── server.ts             # Bun HTTP server with endpoints
-└── index.ts              # Public exports
-```
+The app consists of two layers:
+
+**Core Services (src/index.ts exports)**
+- `ChatService` - Effect.Service for in-memory chat operations
+- Domain types - `ChatMessage`, `ChatSession`, `ChatResponse`
+
+**HTTP Server (src/server.ts)**
+- Bun HTTP server running on port 3000
+- Static file serving from `/public` directory (HTML/CSS/JavaScript UI)
+- REST API for chat sessions and messages
+- **Uses ChatService.Default for session management** - Demonstrates Effect.Service consumption pattern
+- AI response generation via effect-ai-sdk with configurable providers
+- Auto-starts on `bun run dev` (skipped when `NODE_ENV=test`)
 
 ### Chat Service
 
-The `ChatService` implements local in-memory chat with Effect patterns:
-- `createSession()` - Create new chat session
-- `getSession(id)` - Retrieve session by ID
-- `addMessage(sessionId, content, role)` - Add message to session
-- `listSessions()` - List all sessions
+The `ChatService` (src/chat-service.ts:32-106) implements local in-memory chat using Effect patterns:
+- `createSession()` - Creates new session with unique ID
+- `getSession(id)` - Retrieves session by ID
+- `addMessage(sessionId, content, role)` - Adds message to session, throws `SessionNotFoundError` if session doesn't exist
+- `listSessions()` - Returns all active sessions
+
+Uses `Ref<Map>` to manage in-memory state.
 
 ### HTTP Endpoints
 
+**Session Management**
 - `GET /sessions` - List all sessions
 - `POST /sessions` - Create new session
-- `GET /sessions/:id` - Get session details
+- `GET /sessions/:id` - Get session with all messages
+
+**Message Operations**
 - `POST /sessions/:id/messages` - Add message to session
+  - Input: `{ content: string, role?: string }`
+  - Returns: `{ message: ChatMessage, aiResponse?: ChatMessage }`
+  - Requires valid session ID
+  - Auto-generates AI response (and returns both messages) only if role is "user" and `AI_API_KEY` is set
+  - For "assistant" role messages, returns only the message without AI generation
 
-## Consuming Trinity Packages
+### AI Integration
 
-### Current State
+**AI Response Generation (src/server.ts:26-132)**
 
-The app currently has no Trinity dependencies. To add them:
+Uses `effect-ai-sdk` to generate responses via configurable providers (Anthropic/Claude by default):
+- `initAIModel()` - Lazy-loads language model on first request
+- `generateAIResponse()` - Generates response given message history
+- Returns graceful fallback message if API key is missing or generation fails
+- Converts chat messages to `effect-ai-sdk` Message format
 
-**Option 1: Local Path Dependencies (Development)**
+Environment variables:
+- `AI_PROVIDER` - Provider name (default: "anthropic")
+- `AI_MODEL` - Model identifier (default: "claude-3-5-sonnet-20241022")
+- `AI_API_KEY` - API key for the provider (required for AI responses)
+
+If `AI_API_KEY` is not set, AI responses are disabled with a friendly message. The provider abstraction in effect-ai-sdk supports OpenAI, Anthropic, Google, and other providers with consistent model configuration.
+
+### Trinity Package Dependencies
+
+The app currently consumes:
 ```json
 {
-  "dependencies": {
-    "effect-ai-sdk": "../Trinity/McLuhan/packages/effect-ai-sdk"
-  }
+  "effect-ai-sdk": "../Trinity/McLuhan/packages/effect-ai-sdk",
+  "effect-supermemory": "../Trinity/McLuhan/packages/effect-supermemory"
 }
 ```
 
-**Option 2: Published npm Packages (Production)**
+Both are configured as local path dependencies pointing to Trinity monorepo. For production, update to published versions:
 ```json
 {
-  "dependencies": {
-    "effect-ai-sdk": "^0.1.0"
-  }
+  "effect-ai-sdk": "^0.1.0",
+  "effect-supermemory": "^0.1.0"
 }
-```
-
-### Adding AI Responses
-
-To add AI-powered responses using effect-ai-sdk:
-
-1. Install effect-ai-sdk dependency
-2. Create an `AiService` that uses effect-ai-sdk
-3. Update ChatService to optionally generate AI responses
-4. Add OpenRouter/other provider configuration
-
-Example pattern (not yet implemented):
-```typescript
-import { generateText } from "effect-ai-sdk"
-
-export class AiService extends Effect.Service<AiService>()(
-  "AiService",
-  {
-    effect: Effect.fn(function* (config: AiConfig) {
-      return {
-        generateResponse: (messages: ChatMessage[]) =>
-          generateText({
-            model: config.model,
-            messages: transformMessages(messages),
-            system: "You are a helpful assistant"
-          })
-      } satisfies AiServiceApi
-    })
-  }
-) {}
 ```
 
 ## Development Notes
 
+### Server Architecture Pattern
+
+The server now properly demonstrates Effect.Service consumption:
+
+**How it works:**
+1. `ChatService.Default` is initialized at startup with `await Effect.runPromise(ChatService.Default)`
+2. Each HTTP request uses the service via `.pipe(Effect.provideService(ChatService, chatServiceLayer))`
+3. Errors from ChatService (like `SessionNotFoundError`) are caught with `Effect.either()` for proper error handling
+4. Type safety is maintained throughout the Effect stack
+
+**Example from src/server.ts (line 217-231):**
+```typescript
+const addMessageResult = await Effect.runPromise(
+  Effect.either(
+    chatServiceLayer.addMessage(sessionId, body.content, messageRole).pipe(
+      Effect.provideService(ChatService, chatServiceLayer)
+    )
+  )
+)
+
+if (Either.isLeft(addMessageResult)) {
+  const error = addMessageResult.left
+  if (error instanceof SessionNotFoundError) {
+    return Response.json({ error: "Session not found" }, { status: 404 })
+  }
+}
+```
+
+This pattern demonstrates how external libraries built with Effect.Service can be cleanly consumed in standalone applications.
+
 ### Effect.Service Pattern
 
-All services follow Trinity conventions:
-- Use `Effect.Service<T>()` with `Effect.fn()`
-- Define API contracts as `interface`
-- Return services satisfying the interface
-- Use `Data.TaggedError` for errors
+The `ChatService` (src/chat-service.ts:32-106) follows Trinity conventions:
+- Service defined with `Effect.Service<T>()(...)` wrapping an `Effect.fn()` implementation
+- API contract defined as `ChatServiceApi` interface
+- Service returns implementation satisfying the interface
+- Custom errors use `Data.TaggedError` for type safety
 
-### Error Handling
-
+Example error handling:
 ```typescript
-// Catch errors with type safety
+// SessionNotFoundError includes sessionId for context
 Effect.catchTag("SessionNotFoundError", (err) => {
-  // err.sessionId is available
+  // Access err.sessionId safely
 })
 ```
 
-### Testing Patterns
+### Code Quality
 
-Currently no tests, but when adding:
-- Use Vitest (configured in package.json)
-- No mocking - use real services
-- Provide layers for dependency injection
+The project uses:
+- **TypeScript** - Strict mode with exact optional properties (`exactOptionalPropertyTypes`)
+- **Biome** - Linting and formatting (configured in biome.jsonc)
+- **Vitest** - Unit testing framework
 
-## Next Experiments
+Biome is configured with the `biome:ultracite/core` preset, providing opinionated style rules.
 
-- [ ] Integrate effect-ai-sdk for AI responses
-- [ ] Add effect-supermemory for conversation history
-- [ ] Test consuming multiple Trinity packages together
-- [ ] Measure package size and performance
-- [ ] Validate TypeScript types across boundaries
-- [ ] Create simple UI (HTML/JavaScript)
+### Testing
+
+Tests are in `src/server.test.ts` using Vitest:
+- Tests the AI response functions with mocked dependencies
+- `initAIModel()` and `runEffect()` are mocked to avoid real API calls
+- Either/Left/Right patterns tested for error handling
+- Set `NODE_ENV=test` to prevent server auto-start
+
+Run tests:
+```bash
+bun run test                              # Run all tests
+bun run test -- --reporter=verbose       # Run with verbose output
+bun run test -- src/server.test.ts       # Run single test file
+bun run test -- --grep "AI response"     # Run tests matching pattern
+```
+
+## Potential Extensions
+
+- [ ] effect-supermemory integration for persistent conversation history
+- [ ] Session persistence (database backend)
+- [ ] Stream responses instead of waiting for full generation
+- [ ] User authentication layer
+- [ ] Rate limiting and request validation
+- [ ] Alternative AI providers (Claude, Anthropic, etc.)
 
 ## Common Commands
 
 ```bash
-# Watch mode development
-bun run dev --watch
+# Development
+bun run dev                          # Start server at http://localhost:3000
 
-# Type check in watch mode
-bun run typecheck
+# Testing & Quality
+bun run test                         # Run tests with Vitest
+bun run typecheck                    # Type check with TypeScript
+bun run lint                         # Check code with Biome
+bun run format:fix                   # Format and auto-fix with Biome
 
-# Test after changes
-bun run test
+# Build
+bun run build                        # Minified build to dist/
 
-# Format code
-bun run format:fix
-
-# Full quality check
+# Combined checks
 bun run typecheck && bun run lint && bun run build
 ```
 
 ## Troubleshooting
 
-### "Cannot find module 'effect-ai-sdk'"
+### AI responses unavailable
 
-If you've added the dependency but it's not resolving:
-
+If you see "AI responses are currently unavailable", ensure:
 ```bash
-# Clear cache and reinstall
-rm -rf node_modules bun.lock
-bun install
+# For Anthropic/Claude (default):
+export AI_API_KEY="sk-ant-..."                      # Set API key (required)
+export AI_PROVIDER="anthropic"                      # Optional: provider name (default: "anthropic")
+export AI_MODEL="claude-3-5-sonnet-20241022"       # Optional: model name (default: "claude-3-5-sonnet-20241022")
+bun run dev                                         # Restart server
 ```
 
-### Type errors from Trinity packages
-
-Ensure the path dependency points to the correct Trinity location and that you've run `bun install` in Trinity first:
-
+To use OpenAI instead:
 ```bash
-cd ../Trinity/McLuhan && bun install
-cd ../../andrej && bun install
+export AI_API_KEY="sk-proj-..."  # OpenAI API key
+export AI_PROVIDER="openai"
+export AI_MODEL="gpt-4o"
+bun run dev
 ```
 
-## Cleanup
-
-To delete this experimental project:
-
+To use Google Gemini:
 ```bash
-cd /Users/paul/Projects
-rm -rf andrej
+export AI_API_KEY="<google-api-key>"
+export AI_PROVIDER="google"
+export AI_MODEL="gemini-2.0-flash"
+bun run dev
 ```
 
-No dependencies on Trinity are created by keeping this separate.
+### Cannot find Trinity package modules
 
-## Key Files
+If importing from effect-ai-sdk fails:
 
-- `src/types.ts` - Domain models
-- `src/chat-service.ts` - Core chat logic
-- `src/server.ts` - HTTP server
-- `package.json` - Dependencies and scripts
-- `tsconfig.json` - TypeScript configuration
-- `biome.jsonc` - Code quality rules
+1. Verify Trinity monorepo is installed at `../Trinity/McLuhan`
+2. Run dependencies in Trinity first:
+   ```bash
+   cd ../Trinity/McLuhan && bun install
+   cd ../../andrej && bun install
+   ```
+3. Clear local cache:
+   ```bash
+   rm -rf node_modules bun.lock
+   bun install
+   ```
 
-## Philosophy
+### Type errors in effect-ai-sdk integration
+
+The code uses `@ts-ignore` comments (src/server.ts:38, 52, etc.) because:
+- effect-ai-sdk has strict internal TypeIds that can cause false positives
+- These are safe to ignore during AI operations
+- Type safety is maintained at API boundaries
+
+## Key Implementation Files
+
+- `src/types.ts` - Domain models (ChatMessage, ChatSession, ChatResponse)
+- `src/chat-service.ts` - ChatService with Effect patterns and error types
+- `src/server.ts` - HTTP server, AI integration, static file serving
+- `src/server.test.ts` - Tests for AI response generation
+- `src/index.ts` - Public exports (ChatService, types)
+- `public/index.html` - UI (if present)
+
+## Architecture Philosophy
 
 This experiment validates that Trinity packages can be:
-1. **Published independently** - Each McLuhan/Hume package has semantic versioning
-2. **Consumed externally** - No monorepo coupling required
+1. **Published independently** - No monorepo coupling
+2. **Consumed externally** - As npm dependencies in standalone apps
 3. **Type-safe** - Full TypeScript support across boundaries
 4. **Effect-native** - Effect.Service patterns work cleanly
+5. **AI-integrated** - External packages can power core features
 
-If this works well, it proves Trinity's architecture is modular and production-ready.
+Success here proves Trinity's architecture is modular and production-ready.

@@ -61,8 +61,8 @@ async function createNewSession() {
     const data = await response.json()
     const newSession = data.session
 
-    // Add welcome message
-    await fetch(`${API_BASE}/sessions/${newSession.id}/messages`, {
+    // Add welcome message - server will respect role: "assistant" and won't generate AI response
+    const welcomeResponse = await fetch(`${API_BASE}/sessions/${newSession.id}/messages`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -70,6 +70,11 @@ async function createNewSession() {
         role: "assistant",
       }),
     })
+
+    // The welcome response will only have { message } without aiResponse
+    if (!welcomeResponse.ok) {
+      console.error("Failed to add welcome message")
+    }
 
     await loadSessions()
     selectSession(newSession.id)
@@ -143,27 +148,19 @@ async function sendMessage() {
       throw new Error("Failed to send message")
     }
 
-    // Reload messages to show user message
-    await loadMessages()
+    // Get the response data - server returns user message and AI response
+    const data = await response.json()
 
-    // Simulate AI response (for now, just echo back)
-    // In future, this will use effect-ai-sdk
-    setTimeout(async () => {
-      const aiResponse = `You said: "${content}". (AI responses coming soon!)`
+    // Add user message to UI
+    addMessageToUI(data.message)
 
-      const aiResponse2 = await fetch(
-        `${API_BASE}/sessions/${currentSessionId}/messages`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ content: aiResponse, role: "assistant" }),
-        }
-      )
+    // Add AI response if present (only for user messages, not assistant)
+    if (data.aiResponse) {
+      addMessageToUI(data.aiResponse)
+    }
 
-      if (aiResponse2.ok) {
-        await loadMessages()
-      }
-    }, 500)
+    // Scroll to bottom to show new messages
+    chatMessages.scrollTop = chatMessages.scrollHeight
   } catch (error) {
     console.error("Failed to send message:", error)
     alert("Failed to send message")
@@ -206,8 +203,10 @@ function renderSessionsList() {
     const sessionEl = document.createElement("div")
     sessionEl.className = `session-item ${session.id === currentSessionId ? "active" : ""}`
 
-    const msgCount = session.messages.length
-    const lastMsg = session.messages[session.messages.length - 1]?.content || "New session"
+    const msgCount = session.messages?.length ?? 0
+    const lastMsg = (session.messages?.length ?? 0) > 0
+      ? session.messages[session.messages.length - 1]?.content
+      : "New session"
     const preview = lastMsg.substring(0, 30) + (lastMsg.length > 30 ? "..." : "")
 
     sessionEl.innerHTML = `
